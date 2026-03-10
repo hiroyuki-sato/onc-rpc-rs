@@ -164,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn test_auth_sys() {
+    fn test_auth_sys_decode() {
         let mut body_writer = XdrWriter::new();
         body_writer.write_u32(12345).unwrap();
         body_writer.write_string("test machine").unwrap();
@@ -193,5 +193,38 @@ mod tests {
 
         assert_eq!(expected, decoded);
         assert_eq!(reader.remaining(), 0);
+    }
+
+    #[test]
+    fn test_auth_sys_encode() {
+        let auth = OpaqueAuth::Sys(AuthSysParams {
+            stamp: 12345,
+            machinename: "test machine".to_string(),
+            uid: 12345,
+            gid: 54321,
+            gids: vec![],
+        });
+
+        let mut actual_writer = XdrWriter::new();
+        auth.encode(&mut actual_writer).unwrap();
+        let actual = actual_writer.as_bytes();
+
+        let mut expected_body = XdrWriter::new();
+        expected_body.write_u32(12345).unwrap();
+        expected_body.write_string("test machine").unwrap();
+        expected_body.write_u32(12345).unwrap();
+        expected_body.write_u32(54321).unwrap();
+        expected_body
+            .write_array(&[], |w, v: &u32| w.write_u32(*v))
+            .unwrap();
+
+        let mut expected_writer = XdrWriter::new();
+        expected_writer.write_u32(1).unwrap(); // AUTH_SYS
+        expected_writer
+            .write_opaque(expected_body.as_bytes())
+            .unwrap();
+        let expected = expected_writer.as_bytes();
+
+        assert_eq!(expected, actual);
     }
 }
