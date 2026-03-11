@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use crate::errors::RpcError;
+use crate::error::RpcError;
 use core::convert::TryFrom;
 use xdr_rs::error::XdrError;
 use xdr_rs::reader::XdrReader;
