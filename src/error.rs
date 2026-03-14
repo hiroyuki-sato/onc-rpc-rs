@@ -8,6 +8,10 @@ pub enum RpcError {
     UnsupportedAuthFlavor(AuthFlavor),
     InvalidAuthType,
     Xdr(XdrError),
+    InvalidMessageType,
+    InvalidAcceptStatus,
+    InvalidReplyStatus,
+    InvalidRejectStatus,
 }
 
 impl From<XdrError> for RpcError {
