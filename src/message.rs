@@ -3,6 +3,7 @@
 use crate::auth::OpaqueAuth;
 use crate::error::RpcError;
 use xdr_rs::reader::XdrReader;
+use xdr_rs::writer::XdrWriter;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +37,7 @@ impl TryFrom<i32> for ReplyStatus {
     fn try_from(v: i32) -> Result<Self, RpcError> {
         match v {
             0 => Ok(ReplyStatus::Accepted),
-            2 => Ok(ReplyStatus::Denied),
+            1 => Ok(ReplyStatus::Denied),
             _ => Err(RpcError::InvalidReplyStatus),
         }
     }
@@ -122,11 +123,12 @@ impl TryFrom<i32> for AuthStatus {
             // GSS
             13 => Ok(AuthStatus::GssCredentialProblem),
             14 => Ok(AuthStatus::GssContextProblem),
-            _ => Err(RpcError::InvalidAcceptStatus),
+            _ => Err(RpcError::InvalidAuthStatus),
         }
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RpcMsg {
     pub xid: u32,
     pub body: RpcBody,
@@ -135,7 +137,17 @@ pub struct RpcMsg {
 impl RpcMsg {
     pub fn from_bytes(buf: &[u8]) -> Result<Self, RpcError> {
         let mut r = XdrReader::new(buf);
-        Self::decode(&mut r)
+        let msg = Self::decode(&mut r)?;
+        if r.remaining() != 0 {
+            return Err(RpcError::TrailingData);
+        }
+        Ok(msg)
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>, RpcError> {
+        let mut w = XdrWriter::new();
+        self.encode(&mut w)?;
+        Ok(w.into_inner())
     }
 
     pub fn decode(r: &mut XdrReader) -> Result<Self, RpcError> {
@@ -149,13 +161,29 @@ impl RpcMsg {
 
         Ok(Self { xid, body })
     }
+    pub fn encode(&self, w: &mut XdrWriter) -> Result<(), RpcError> {
+        w.write_u32(self.xid)?;
+        match &self.body {
+            RpcBody::Call(cmsg) => {
+                w.write_i32(MessageType::Call as i32)?;
+                cmsg.encode(w)?;
+            }
+            RpcBody::Reply(rmsg) => {
+                w.write_i32(MessageType::Reply as i32)?;
+                rmsg.encode(w)?;
+            }
+        }
+        Ok(())
+    }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RpcBody {
     Call(CallBody),
     Reply(ReplyBody),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallBody {
     pub rpcvers: u32,
     pub prog: u32,
@@ -168,6 +196,9 @@ pub struct CallBody {
 impl CallBody {
     pub fn decode(r: &mut XdrReader) -> Result<Self, RpcError> {
         let rpcvers = r.read_u32()?;
+        if rpcvers != 2 {
+            return Err(RpcError::InvalidRpcVersion);
+        }
         let prog = r.read_u32()?;
         let vers = r.read_u32()?;
         let proc = r.read_u32()?;
@@ -183,8 +214,21 @@ impl CallBody {
             verf,
         })
     }
+    pub fn encode(&self, w: &mut XdrWriter) -> Result<(), RpcError> {
+        if self.rpcvers != 2 {
+            return Err(RpcError::InvalidRpcVersion);
+        }
+        w.write_u32(self.rpcvers)?;
+        w.write_u32(self.prog)?;
+        w.write_u32(self.vers)?;
+        w.write_u32(self.proc)?;
+        self.cred.encode(w)?;
+        self.verf.encode(w)?;
+        Ok(())
+    }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplyBody {
     MsgAccepted(AcceptedReply),
     MsgDenied(RejectedReply),
@@ -204,8 +248,22 @@ impl ReplyBody {
             }
         }
     }
+    pub fn encode(&self, w: &mut XdrWriter) -> Result<(), RpcError> {
+        match self {
+            ReplyBody::MsgAccepted(areply) => {
+                w.write_i32(ReplyStatus::Accepted as i32)?;
+                areply.encode(w)?
+            }
+            ReplyBody::MsgDenied(dreply) => {
+                w.write_i32(ReplyStatus::Denied as i32)?;
+                dreply.encode(w)?
+            }
+        }
+        Ok(())
+    }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AcceptedReply {
     pub verf: OpaqueAuth,
     pub data: AcceptedReplyData,
@@ -236,8 +294,36 @@ impl AcceptedReply {
 
         Ok(Self { verf, data })
     }
+    pub fn encode(&self, w: &mut XdrWriter) -> Result<(), RpcError> {
+        self.verf.encode(w)?;
+
+        match &self.data {
+            AcceptedReplyData::Success => {
+                w.write_i32(AcceptStatus::Success as i32)?;
+            }
+            AcceptedReplyData::ProgUnavailable => {
+                w.write_i32(AcceptStatus::ProgUnavailable as i32)?;
+            }
+            AcceptedReplyData::ProgMismatch { low, high } => {
+                w.write_i32(AcceptStatus::ProgMismatch as i32)?;
+                w.write_u32(*low)?;
+                w.write_u32(*high)?;
+            }
+            AcceptedReplyData::ProcUnavailable => {
+                w.write_i32(AcceptStatus::ProcUnavailable as i32)?;
+            }
+            AcceptedReplyData::GarbageArgs => {
+                w.write_i32(AcceptStatus::GarbageArgs as i32)?;
+            }
+            AcceptedReplyData::SystemError => {
+                w.write_i32(AcceptStatus::SystemError as i32)?;
+            }
+        }
+        Ok(())
+    }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcceptedReplyData {
     Success,
     ProgUnavailable,
@@ -268,5 +354,21 @@ impl RejectedReply {
                 Ok(Self::AuthError(auth_status))
             }
         }
+    }
+    pub fn encode(&self, w: &mut XdrWriter) -> Result<(), RpcError> {
+        match self {
+            RejectedReply::RpcMismatch { low, high } => {
+                w.write_i32(RejectStatus::RpcMismatch as i32)?;
+                w.write_u32(*low)?;
+                w.write_u32(*high)?;
+            }
+
+            RejectedReply::AuthError(auth_status) => {
+                w.write_i32(RejectStatus::AuthError as i32)?;
+                w.write_i32(*auth_status as i32)?;
+            }
+        }
+
+        Ok(())
     }
 }

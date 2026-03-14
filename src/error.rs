@@ -12,6 +12,9 @@ pub enum RpcError {
     InvalidAcceptStatus,
     InvalidReplyStatus,
     InvalidRejectStatus,
+    InvalidAuthStatus,
+    InvalidRpcVersion,
+    TrailingData,
 }
 
 impl From<XdrError> for RpcError {
