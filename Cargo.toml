@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-xdr-rs = { git = "https://github.com/hiroyuki-sato/xdr-rs.git" }
+xdr-rs = { git = "https://github.com/hiroyuki-sato/xdr-rs.git", branch = "main" }
