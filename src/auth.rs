@@ -16,10 +16,10 @@ pub enum AuthFlavor {
     RpcSecGss = 6,
 }
 
-impl TryFrom<u32> for AuthFlavor {
+impl TryFrom<i32> for AuthFlavor {
     type Error = RpcError;
 
-    fn try_from(v: u32) -> Result<Self, RpcError> {
+    fn try_from(v: i32) -> Result<Self, RpcError> {
         match v {
             0 => Ok(AuthFlavor::None),
             1 => Ok(AuthFlavor::Sys),
@@ -41,7 +41,7 @@ pub enum OpaqueAuth {
 
 impl OpaqueAuth {
     pub fn decode(r: &mut XdrReader) -> Result<Self, RpcError> {
-        let flavor = AuthFlavor::try_from(r.read_u32()?)?;
+        let flavor = AuthFlavor::try_from(r.read_i32()?)?;
         let body = r.read_opaque()?;
 
         match flavor {
@@ -61,14 +61,14 @@ impl OpaqueAuth {
     pub fn encode(&self, w: &mut XdrWriter) -> Result<(), RpcError> {
         match self {
             OpaqueAuth::None => {
-                w.write_u32(AuthFlavor::None as u32)?;
+                w.write_i32(AuthFlavor::None as i32)?;
                 w.write_opaque(&[])?;
             }
             OpaqueAuth::Sys(params) => {
                 let mut body_writer = XdrWriter::new();
                 params.encode(&mut body_writer)?;
 
-                w.write_u32(AuthFlavor::Sys as u32)?;
+                w.write_i32(AuthFlavor::Sys as i32)?;
                 w.write_opaque(body_writer.as_bytes())?;
             }
             OpaqueAuth::Short(_) => {

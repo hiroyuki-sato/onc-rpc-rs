@@ -12,4 +12,4 @@ dependencies = [
 [[package]]
 name = "xdr-rs"
 version = "0.1.0"
-source = "git+https://github.com/hiroyuki-sato/xdr-rs.git#dc27c5b9b4403ea42842c1ae929a4e28dac8a399"
+source = "git+https://github.com/hiroyuki-sato/xdr-rs.git?branch=main#dc27c5b9b4403ea42842c1ae929a4e28dac8a399"
